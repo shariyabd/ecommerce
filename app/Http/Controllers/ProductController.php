@@ -5,13 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreProductRequest;
+use Illuminate\Support\Facades\Cache;
 
 class ProductController extends Controller
 {
     public function index()
     {
-        $products = Product::withCount('sales')->latest()->get();
+        $products = Cache::remember('inventory.products.list', 300, function () {
+            return Product::withCount('sales')->latest()->get();
+        });
+
         return view('inventory.products.index', compact('products'));
     }
 
@@ -20,22 +24,13 @@ class ProductController extends Controller
         return view('inventory.products.create');
     }
 
-    public function store(Request $request)
+    public function store(StoreProductRequest $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'purchase_price' => 'required|numeric|min:0',
-            'sell_price' => 'required|numeric|min:0',
-            'opening_stock' => 'required|integer|min:0',
-        ]);
-
+        $validated = $request->validated();
         $validated['current_stock'] = $validated['opening_stock'];
 
         $product = Product::create($validated);
 
-        // Create opening stock journal entry
-        // Debit: Inventory (asset increases)
-        // Credit: Owner's Equity / Capital (equity increases)
         $inventoryValue = $product->purchase_price * $product->opening_stock;
 
         if ($inventoryValue > 0) {
@@ -60,6 +55,9 @@ class ProductController extends Controller
                 ],
             ]);
         }
+
+        Cache::forget('inventory.products.list');
+        Cache::forget('inventory.journal-entries');
 
         return redirect()
             ->route('inventory.products.index')

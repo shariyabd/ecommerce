@@ -5,43 +5,48 @@ namespace App\Http\Controllers;
 use App\Models\JournalEntry;
 use App\Models\Sale;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class ReportController extends Controller
 {
-    /**
-     * Date-wise financial report with optional date range filter.
-     */
+
     public function index(Request $request)
     {
         $fromDate = $request->input('from_date');
         $toDate = $request->input('to_date');
 
-        $query = Sale::query()
-            ->select(
-                'sale_date',
-                DB::raw('SUM(gross_amount) as total_sales'),
-                DB::raw('SUM(discount) as total_discount'),
-                DB::raw('SUM(net_amount) as total_net_sales'),
-                DB::raw('SUM(vat_amount) as total_vat'),
-                DB::raw('SUM(total_amount) as total_amount'),
-                DB::raw('SUM(payment_received) as total_received'),
-                DB::raw('SUM(due_amount) as total_due'),
-                DB::raw('SUM(quantity * (SELECT purchase_price FROM products WHERE products.id = sales.product_id)) as total_cogs')
-            )
-            ->groupBy('sale_date')
-            ->orderBy('sale_date', 'desc');
+        $cacheKey = 'inventory.report.' . md5($fromDate . '|' . $toDate);
+        $cacheTtl = 300;
 
-        if ($fromDate) {
-            $query->where('sale_date', '>=', $fromDate);
-        }
-        if ($toDate) {
-            $query->where('sale_date', '<=', $toDate);
-        }
+        $report = Cache::remember($cacheKey, $cacheTtl, function () use ($fromDate, $toDate) {
+            $query = Sale::query()
+                ->join('products', 'products.id', '=', 'sales.product_id')
+                ->select(
+                    'sales.sale_date',
+                    DB::raw('SUM(sales.gross_amount) as total_sales'),
+                    DB::raw('SUM(sales.discount) as total_discount'),
+                    DB::raw('SUM(sales.net_amount) as total_net_sales'),
+                    DB::raw('SUM(sales.vat_amount) as total_vat'),
+                    DB::raw('SUM(sales.total_amount) as total_amount'),
+                    DB::raw('SUM(sales.payment_received) as total_received'),
+                    DB::raw('SUM(sales.due_amount) as total_due'),
+                    DB::raw('SUM(sales.quantity * products.purchase_price) as total_cogs')
+                )
+                ->groupBy('sales.sale_date')
+                ->orderBy('sales.sale_date', 'desc');
 
-        $report = $query->get();
+            if ($fromDate) {
+                $query->where('sales.sale_date', '>=', $fromDate);
+            }
+            if ($toDate) {
+                $query->where('sales.sale_date', '<=', $toDate);
+            }
 
-        // Compute grand totals
+            return $query->get();
+        });
+
+
         $grandTotals = (object) [
             'total_sales' => $report->sum('total_sales'),
             'total_discount' => $report->sum('total_discount'),
@@ -56,26 +61,29 @@ class ReportController extends Controller
         return view('inventory.reports.index', compact('report', 'grandTotals', 'fromDate', 'toDate'));
     }
 
-    /**
-     * Journal entries list with optional date filter.
-     */
+
     public function journalEntries(Request $request)
     {
         $fromDate = $request->input('from_date');
         $toDate = $request->input('to_date');
 
-        $query = JournalEntry::with('lines', 'sale.product')
-            ->orderBy('entry_date', 'desc')
-            ->orderBy('id', 'desc');
+        $cacheKey = 'inventory.journal-entries.' . md5($fromDate . '|' . $toDate);
+        $cacheTtl = 300;
 
-        if ($fromDate) {
-            $query->where('entry_date', '>=', $fromDate);
-        }
-        if ($toDate) {
-            $query->where('entry_date', '<=', $toDate);
-        }
+        $entries = Cache::remember($cacheKey, $cacheTtl, function () use ($fromDate, $toDate) {
+            $query = JournalEntry::with(['lines', 'sale.product'])
+                ->orderBy('entry_date', 'desc')
+                ->orderBy('id', 'desc');
 
-        $entries = $query->get();
+            if ($fromDate) {
+                $query->where('entry_date', '>=', $fromDate);
+            }
+            if ($toDate) {
+                $query->where('entry_date', '<=', $toDate);
+            }
+
+            return $query->get();
+        });
 
         return view('inventory.journal-entries.index', compact('entries', 'fromDate', 'toDate'));
     }

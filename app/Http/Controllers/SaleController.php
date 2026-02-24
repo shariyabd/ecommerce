@@ -6,7 +6,8 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreSaleRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class SaleController extends Controller
@@ -16,23 +17,11 @@ class SaleController extends Controller
         return view('inventory.sales.create', compact('product'));
     }
 
-    public function store(Request $request)
+    public function store(StoreSaleRequest $request)
     {
-        $validated = $request->validate([
-            'product_id' => 'required|exists:products,id',
-            'quantity' => 'required|integer|min:1',
-            'discount' => 'required|numeric|min:0',
-            'vat_rate' => 'required|numeric|min:0|max:100',
-            'payment_received' => 'required|numeric|min:0',
-            'sale_date' => 'required|date',
-        ]);
+        $validated = $request->validated();
 
         $product = Product::findOrFail($validated['product_id']);
-
-
-        if ($validated['quantity'] > $product->current_stock) {
-            return back()->withErrors(['quantity' => "Insufficient stock. Available: {$product->current_stock} units."])->withInput();
-        }
 
         $unitPrice = $product->sell_price;
         $grossAmount = $validated['quantity'] * $unitPrice;
@@ -43,10 +32,6 @@ class SaleController extends Controller
         $totalAmount = $netAmount + $vatAmount;
         $paymentReceived = $validated['payment_received'];
         $dueAmount = $totalAmount - $paymentReceived;
-
-        if ($paymentReceived > $totalAmount) {
-            return back()->withErrors(['payment_received' => "Payment cannot exceed total amount of {$totalAmount} TK."])->withInput();
-        }
 
         DB::transaction(function () use ($product, $validated, $unitPrice, $grossAmount, $discount, $netAmount, $vatRate, $vatAmount, $totalAmount, $paymentReceived, $dueAmount) {
 
@@ -69,7 +54,7 @@ class SaleController extends Controller
 
             $cogs = $validated['quantity'] * $product->purchase_price;
 
-            // ─── Journal Entry: Sale Revenue Recognition ───
+            // Journal Entry: Sale Revenue
             $journalEntry = JournalEntry::create([
                 'sale_id' => $sale->id,
                 'entry_date' => $validated['sale_date'],
@@ -145,6 +130,10 @@ class SaleController extends Controller
 
             JournalEntryLine::insert($lines);
         });
+
+
+        Cache::forget('inventory.products.list');
+        Cache::flush(); 
 
         return redirect()
             ->route('inventory.products.index')
