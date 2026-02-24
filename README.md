@@ -74,14 +74,6 @@ php artisan db:seed --class=InventorySeeder
 # Terminal 1 – Laravel server
 php artisan serve --port=8001
 
-# Terminal 2 – Vite dev server
-npm run dev
-```
-
-Or run everything at once:
-
-```bash
-composer run dev
 ```
 
 The app will be available at **http://127.0.0.1:8001**.
