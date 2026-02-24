@@ -99,6 +99,11 @@ class SsoService
         return now()->timestamp >= ($expiresAt - 60);
     }
 
+    public function verifyToken(string $accessToken): bool
+    {
+        return $this->getUser($accessToken) !== null;
+    }
+
     
 
     public function storeTokenData(array $tokenData): void

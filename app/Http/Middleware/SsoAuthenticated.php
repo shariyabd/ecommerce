@@ -46,6 +46,13 @@ class SsoAuthenticated
             if ($user) {
                 session(['sso_user' => $user]);
             }
+        } else {
+            if (!$this->ssoService->verifyToken(session('sso_access_token'))) {
+                $this->ssoService->clearSession();
+                return redirect('/login')->withErrors([
+                    'sso' => 'Your session has been ended. Please log in again.',
+                ]);
+            }
         }
 
         return $next($request);
